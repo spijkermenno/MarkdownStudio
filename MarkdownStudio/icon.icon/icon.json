@@ -1,15 +1,15 @@
 {
   "fill" : {
-    "automatic-gradient" : "extended-srgb:0.00000,0.53333,1.00000,1.00000"
+    "automatic-gradient" : "display-p3:0.56372,0.70344,0.62431,1.00000"
   },
   "groups" : [
     {
       "layers" : [
         {
-          "image-name" : "Gemini_Generated_Image_oe8nchoe8nchoe8n.png",
-          "name" : "Gemini_Generated_Image_oe8nchoe8nchoe8n",
+          "image-name" : "Markdown-mark.svg.png",
+          "name" : "Markdown-mark.svg",
           "position" : {
-            "scale" : 1.54,
+            "scale" : 3,
             "translation-in-points" : [
               0,
               0

@@ -37,6 +37,20 @@ final class MarkdownTextView: UITextView {
 
     private(set) var isApplyingEdit = false
 
+    /// UIKit keeps the undo for typed text to itself: it never reaches
+    /// `documentUndoManager`, so typing alone didn't mark the document as
+    /// changed (a new document was saved empty) and couldn't be undone.
+    /// Typed changes are registered here instead, one step per run of typing.
+    private final class TypingRun {
+        let textBefore: String
+        /// Where the run's last change ended; typing there continues the run.
+        var end = 0
+        init(textBefore: String) { self.textBefore = textBefore }
+    }
+    private var typingRun: TypingRun?
+    /// The text as of the last change, the starting point of the next run.
+    private var committedText = ""
+
     private static let pairs: [String: String] = ["(": ")", "[": "]", "{": "}", "`": "`"]
     private static let wrapOnly: Set<String> = ["*", "_", "~", "=", "\"", "<"]
     private static let closers: Set<String> = [")", "]", "}", "`"]
@@ -56,6 +70,7 @@ final class MarkdownTextView: UITextView {
         guard NSMaxRange(range) <= ns.length else { return }
         let replaced = ns.substring(with: range)
         let selectionBefore = selectedRange
+        typingRun = nil
         inputDelegate?.textWillChange(self)
         isApplyingEdit = true
         textStorage.replaceCharacters(in: range, with: NSAttributedString(string: string, attributes: typingAttributes))
@@ -95,6 +110,54 @@ final class MarkdownTextView: UITextView {
         let length = (text as NSString).length
         selectedRange = NSRange(location: min(max(0, location), length),
                                 length: min(selection.length, max(0, length - location)))
+    }
+
+    // MARK: - Typing undo
+
+    /// Called for every change to the characters. Changes UIKit made itself
+    /// (typing, autocorrection, dictation, marked text) get an undo step.
+    func textStorageDidEdit(_ editedRange: NSRange, changeInLength delta: Int) {
+        defer { committedText = textStorage.string }
+        guard !isApplyingEdit, let undoManager, !undoManager.isUndoing, !undoManager.isRedoing else { return }
+        let replaced = NSRange(location: editedRange.location, length: editedRange.length - delta)
+        let run: TypingRun
+        if let current = typingRun, replaced.location <= current.end, current.end <= NSMaxRange(replaced) {
+            run = current
+        } else {
+            run = TypingRun(textBefore: committedText)
+            typingRun = run
+        }
+        run.end = NSMaxRange(editedRange)
+        // Each change replaces the run's step, so the run undoes as a whole
+        // while every keystroke still marks the document as changed. The undo
+        // manager doesn't retain targets, so the handler keeps the run alive.
+        undoManager.removeAllActions(withTarget: run)
+        undoManager.registerUndo(withTarget: run) { [weak self, run] _ in self?.undoTyping(run) }
+        undoManager.setActionName("Typing")
+    }
+
+    /// The text was replaced wholesale (document load or revert).
+    func resetTypingUndo() {
+        typingRun = nil
+        committedText = text
+    }
+
+    /// Restores the text from before the run, replacing only what differs.
+    /// Goes through `apply`, which registers the redo step.
+    private func undoTyping(_ run: TypingRun) {
+        let current = text as NSString
+        let target = run.textBefore as NSString
+        let limit = min(current.length, target.length)
+        var prefix = 0
+        while prefix < limit, current.character(at: prefix) == target.character(at: prefix) { prefix += 1 }
+        var suffix = 0
+        while suffix < limit - prefix,
+              current.character(at: current.length - 1 - suffix) == target.character(at: target.length - 1 - suffix) {
+            suffix += 1
+        }
+        let replacement = target.substring(with: NSRange(location: prefix, length: target.length - prefix - suffix))
+        apply(TextEdit(range: NSRange(location: prefix, length: current.length - prefix - suffix), replacement: replacement,
+                       selection: NSRange(location: prefix + replacement.utf16Length, length: 0)))
     }
 
     /// Renumbers the ordered list around `location`, if there is one.

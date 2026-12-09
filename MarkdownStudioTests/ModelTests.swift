@@ -105,3 +105,45 @@ struct DocumentTests {
         #expect(MarkdownPaths.relativePath(to: URL(filePath: "/tmp/x.png"), from: nil) == "file:///tmp/x.png")
     }
 }
+
+struct DocumentNameTests {
+    @Test func prefersTheFirstHeading() {
+        #expect(DocumentName.suggested(from: "Intro line\n\n# Shopping **list**\n\n- milk") == "Shopping list")
+        #expect(DocumentName.suggested(from: "Trip plan\n=========\n") == "Trip plan")
+        // An empty heading is skipped.
+        #expect(DocumentName.suggested(from: "#\n## Real title\n") == "Real title")
+    }
+
+    @Test func fallsBackToFrontMatterTitleThenFirstLine() {
+        #expect(DocumentName.suggested(from: "---\ntitle: \"My Post\"\n---\nBody text\n") == "My Post")
+        #expect(DocumentName.suggested(from: "---\ndate: 2026-10-27\n---\n\n- [ ] Buy *milk*\n") == "Buy milk")
+        #expect(DocumentName.suggested(from: "```\ncode\n```\n---\nAfter the rule\n") == "code")
+        #expect(DocumentName.suggested(from: "<!-- note -->\n> Quoted idea\n") == "Quoted idea")
+    }
+
+    @Test func nothingToGoOn() {
+        #expect(DocumentName.suggested(from: "") == nil)
+        #expect(DocumentName.suggested(from: "\n\n---\n\n") == nil)
+        #expect(DocumentName.suggested(from: "# Untitled\n") == nil)
+    }
+
+    @Test func makesSafeReadableFileNames() {
+        #expect(DocumentName.fileName("Q3/Q4: plan?") == "Q3-Q4- plan")
+        #expect(DocumentName.fileName("  ...hidden.  ") == "hidden")
+        let long = String(repeating: "word ", count: 30)
+        let name = DocumentName.fileName(long)
+        #expect(name.map { $0.count <= 60 && !$0.hasSuffix(" ") } == true)
+    }
+
+    @Test func recognisesAutomaticNames() {
+        #expect(DocumentName.isUntitled("Untitled"))
+        #expect(DocumentName.isUntitled("untitled 3"))
+        #expect(!DocumentName.isUntitled("Untitled notes"))
+        let stamp = DocumentName.timestamped(Date(timeIntervalSince1970: 0))
+        #expect(stamp.hasPrefix("1970-01-01 "))
+        #expect(DocumentName.isTimestamp(stamp))
+        #expect(DocumentName.isTimestamp(stamp + " 2"))
+        #expect(!DocumentName.isTimestamp("Plan " + stamp))
+        #expect(DocumentName.isTimestamp("2026-10-27 14-09"))
+    }
+}

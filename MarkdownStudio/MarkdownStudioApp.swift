@@ -90,6 +90,8 @@ struct MarkdownStudioApp: App {
             NewDocumentButton("New Document")
         } background: {
             LaunchBackground()
+                // New documents are created under a timestamp, not "Untitled".
+                .onAppear { NewDocumentNaming.install() }
         } overlayAccessoryView: { geometry in
             LaunchSnippets(geometry: geometry)
         }

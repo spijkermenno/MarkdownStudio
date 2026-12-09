@@ -68,6 +68,12 @@ final class DocumentSession {
     var sharedFile: SharedFile?
     var isExporting = false
     var isPresentingSlides = false
+    /// The name the app gave the file; while it has it, it follows the title.
+    @ObservationIgnored private var automaticName: String?
+    @ObservationIgnored private var requestedName: String?
+    @ObservationIgnored private var isRenaming = false
+    @ObservationIgnored private var hasCheckedName = false
+    @ObservationIgnored private var namingTask: Task<Void, Never>?
     #endif
 
     var fileURL: URL? {
@@ -124,6 +130,8 @@ final class DocumentSession {
         }
         watchFile()
         WorkspaceNavigator.register(self, for: fileURL)
+        #else
+        checkForAutomaticName()
         #endif
     }
 
@@ -212,6 +220,8 @@ final class DocumentSession {
         #if os(macOS)
         watchFile()
         WorkspaceNavigator.register(self, for: fileURL)
+        #else
+        checkForAutomaticName()
         #endif
     }
 
@@ -264,6 +274,9 @@ final class DocumentSession {
         onTextChange?(text)
         scheduleRender(text)
         scheduleAnalysis(text)
+        #if os(iOS)
+        scheduleNameUpdate()
+        #endif
     }
 
     /// Called when the document changed outside the editor (revert, versions).
@@ -438,6 +451,135 @@ final class DocumentSession {
         if viewMode == .preview { viewMode = .split }
         editor.insert(text, actionName: "Insert Template")
     }
+
+    // MARK: - Naming documents
+
+    /// A new document is renamed to a timestamp right away, and from then on
+    /// follows its title, until the user gives it a name of their own.
+    private func checkForAutomaticName() {
+        guard !hasCheckedName, let url = fileURL else { return }
+        hasCheckedName = true
+        let name = url.deletingPathExtension().lastPathComponent
+        // "Untitled" is localised, so a file created just now counts as new too.
+        let created = (try? url.resourceValues(forKeys: [.creationDateKey]))?.creationDate
+        let isNew = initialText.isEmpty && created.map { $0.timeIntervalSinceNow > -60 } == true
+        guard DocumentName.isUntitled(name) || DocumentName.isTimestamp(name) || isNew else { return }
+        automaticName = name
+        updateName()
+    }
+
+    /// Renames after a pause in typing, not on every keystroke.
+    private func scheduleNameUpdate() {
+        guard automaticName != nil else { return }
+        namingTask?.cancel()
+        namingTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1.5))
+            guard !Task.isCancelled else { return }
+            self?.updateName()
+        }
+    }
+
+    /// Renames the file after the title, or to a timestamp while there's no
+    /// title yet, as long as it still has the name the app gave it.
+    func updateName() {
+        namingTask?.cancel()
+        guard let automaticName, !isRenaming, let url = fileURL else { return }
+        let current = url.deletingPathExtension().lastPathComponent
+        guard current == automaticName else {
+            // The user renamed it.
+            self.automaticName = nil
+            return
+        }
+        let wanted = DocumentName.suggested(from: editor.text)
+            ?? (DocumentName.isTimestamp(current) ? current : DocumentName.timestamped())
+        // A taken name comes back as "Plan 2"; don't ask for "Plan" again.
+        guard wanted != current, wanted != requestedName else { return }
+        requestedName = wanted
+        isRenaming = true
+        rename(url, to: wanted)
+    }
+
+    /// Moves the file within its folder, coordinated so the open document
+    /// follows it. Where the app may only write the file itself (iCloud Drive,
+    /// other apps' folders) that isn't allowed, and the document browser
+    /// renames it instead. Neither numbers a taken name, so that's done here.
+    private func rename(_ url: URL, to name: String, attempt: Int = 1, viaBrowser: Bool = false) {
+        let proposed = attempt == 1 ? name : "\(name) \(attempt)"
+        if viaBrowser {
+            Self.renamingBrowser.renameDocument(at: url, proposedName: proposed) { newURL, _ in
+                Task { @MainActor [weak self] in
+                    if let newURL {
+                        self?.didRename(url, to: newURL)
+                    } else {
+                        self?.renameFailed(url, to: name, attempt: attempt, viaBrowser: true)
+                    }
+                }
+            }
+            return
+        }
+        Task { [weak self] in
+            let result = await Task.detached(priority: .utility) { Self.moveFile(url, toName: proposed) }.value
+            switch result {
+            case .moved(let newURL): self?.didRename(url, to: newURL)
+            case .taken: self?.renameFailed(url, to: name, attempt: attempt, viaBrowser: false)
+            case .notAllowed: self?.rename(url, to: name, attempt: attempt, viaBrowser: true)
+            }
+        }
+    }
+
+    private func didRename(_ url: URL, to newURL: URL) {
+        isRenaming = false
+        automaticName = newURL.deletingPathExtension().lastPathComponent
+        if let goal = WritingGoal.storedGoal(for: url) {
+            WritingGoal.store(nil, for: url)
+            WritingGoal.store(goal, for: newURL)
+        }
+        fileURL = newURL
+        // The title may have changed while renaming.
+        updateName()
+    }
+
+    /// Most likely the name is taken.
+    private func renameFailed(_ url: URL, to name: String, attempt: Int, viaBrowser: Bool) {
+        if attempt < 10 {
+            rename(url, to: name, attempt: attempt + 1, viaBrowser: viaBrowser)
+        } else {
+            // It can't be renamed where it is; leave it.
+            isRenaming = false
+            automaticName = nil
+        }
+    }
+
+    nonisolated private enum MoveResult: Sendable {
+        case moved(URL), taken, notAllowed
+    }
+
+    nonisolated private static func moveFile(_ url: URL, toName name: String) -> MoveResult {
+        let destination = url.deletingLastPathComponent().appendingPathComponent(name)
+            .appendingPathExtension(url.pathExtension.isEmpty ? "md" : url.pathExtension)
+        var coordinationError: NSError?
+        var moveError: Error?
+        // The coordinator that moves the file must also announce the move, or
+        // the open document (a file presenter) doesn't learn its new URL.
+        let coordinator = NSFileCoordinator(filePresenter: nil)
+        coordinator.coordinate(writingItemAt: url, options: .forMoving,
+                               writingItemAt: destination, options: .forReplacing,
+                               error: &coordinationError) { from, to in
+            coordinator.item(at: from, willMoveTo: to)
+            do {
+                try FileManager.default.moveItem(at: from, to: to)
+                coordinator.item(at: from, didMoveTo: to)
+            } catch {
+                moveError = error
+            }
+        }
+        if coordinationError == nil, moveError == nil { return .moved(destination) }
+        return (moveError as? CocoaError)?.code == .fileWriteFileExists ? .taken : .notAllowed
+    }
+
+    /// One browser for all renames, as each one starts its own connection to
+    /// the system's document service.
+    private static let renamingBrowser = UIDocumentBrowserViewController(forOpening: [.markdownDocument])
     #endif
 
     // MARK: - Writing goal

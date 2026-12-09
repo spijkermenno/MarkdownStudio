@@ -129,6 +129,7 @@ final class EditorController: NSObject, UITextViewDelegate, NSTextStorageDelegat
         isSettingText = true
         textView.textStorage.setAttributedString(NSAttributedString(string: text, attributes: highlighter.baseAttributes))
         isSettingText = false
+        textView.resetTypingUndo()
         needsChangeProcessing = false
         lineIndex = LineIndex(text)
         gutter.lineIndex = lineIndex
@@ -211,6 +212,7 @@ final class EditorController: NSObject, UITextViewDelegate, NSTextStorageDelegat
         guard editedMask.contains(.editedCharacters) else { return }
         pendingEditedRange = pendingEditedRange.map { NSUnionRange($0, editedRange) } ?? editedRange
         guard !isSettingText else { return }
+        textView.textStorageDidEdit(editedRange, changeInLength: delta)
         // Undo and redo don't always report through the delegate, so catch
         // any change that wasn't processed by the end of this run loop turn.
         needsChangeProcessing = true

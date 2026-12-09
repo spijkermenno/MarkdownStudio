@@ -13,6 +13,7 @@ struct DocumentView: View {
     #else
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.undoManager) private var undoManager
+    @Environment(\.scenePhase) private var scenePhase
     @State private var isShowingOutline = false
     @State private var isShowingSettings = false
     @State private var isShowingCheatSheet = false
@@ -193,6 +194,11 @@ struct DocumentView: View {
                 session.editor.textView.documentUndoManager = undoManager
             }
             .onChange(of: appearance) { _, mode in Platform.apply(mode) }
+            // Catch up on the name when the user leaves the document.
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .background { session.updateName() }
+            }
+            .onDisappear { session.updateName() }
     }
 
     private var detail: some View {
