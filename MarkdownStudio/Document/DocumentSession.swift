@@ -80,8 +80,22 @@ final class DocumentSession {
         didSet { updateFileURL() }
     }
     /// The document's folder when the app may read it, for images, link checks
-    /// and file suggestions. On iOS that is often only the document itself.
-    @ObservationIgnored private var documentDirectory: URL?
+    /// and file suggestions. In the sandbox that is often only the document itself.
+    @ObservationIgnored private var documentDirectory: URL? {
+        didSet {
+            #if os(macOS)
+            let missing = fileURL != nil && documentDirectory == nil
+            if needsFolderAccess != missing { needsFolderAccess = missing }
+            #endif
+        }
+    }
+
+    #if os(macOS)
+    /// The document is saved but the sandbox doesn't let the app read its
+    /// folder, so images and links next to it don't work yet.
+    private(set) var needsFolderAccess = false
+    @ObservationIgnored nonisolated(unsafe) private var folderAccessObserver: NSObjectProtocol?
+    #endif
 
     #if os(macOS)
     @ObservationIgnored weak var window: NSWindow? {
@@ -108,16 +122,51 @@ final class DocumentSession {
         self.viewMode = viewMode
         self.splitOrientation = splitOrientation
         documentDirectory = Self.readableDirectory(of: fileURL)
+        #if os(macOS)
+        // Property observers don't run in init.
+        needsFolderAccess = fileURL != nil && documentDirectory == nil
+        #endif
     }
 
     private static func readableDirectory(of fileURL: URL?) -> URL? {
         guard let directory = fileURL?.deletingLastPathComponent() else { return nil }
-        #if os(iOS)
-        return (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) != nil ? directory : nil
-        #else
-        return directory
+        #if os(macOS)
+        // Folders granted in an earlier launch become readable once their bookmarks resolve.
+        _ = FolderAccess.shared
         #endif
+        return (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) != nil ? directory : nil
     }
+
+    #if os(macOS)
+    deinit {
+        if let folderAccessObserver { NotificationCenter.default.removeObserver(folderAccessObserver) }
+    }
+
+    /// Asks for access to the document's folder. Every window whose folder
+    /// becomes readable then shows its images and checks its links.
+    func allowFolderAccess() {
+        guard let folder = fileURL?.deletingLastPathComponent() else { return }
+        FolderAccess.shared.requestAccess(to: folder)
+    }
+
+    private func observeFolderAccess() {
+        guard folderAccessObserver == nil else { return }
+        folderAccessObserver = NotificationCenter.default.addObserver(
+            forName: FolderAccess.didChange, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.folderAccessDidChange() }
+        }
+    }
+
+    private func folderAccessDidChange() {
+        guard needsFolderAccess, let directory = Self.readableDirectory(of: fileURL) else { return }
+        documentDirectory = directory
+        preview.documentDirectory = directory
+        // Images that failed without access are cached as broken; load the page again.
+        preview.reload()
+        scheduleAnalysis(editor.text, delay: 0)
+    }
+    #endif
 
     /// Called once the window appears; computes the outline and statistics.
     func start() {
@@ -130,6 +179,7 @@ final class DocumentSession {
         }
         watchFile()
         WorkspaceNavigator.register(self, for: fileURL)
+        observeFolderAccess()
         #else
         checkForAutomaticName()
         #endif

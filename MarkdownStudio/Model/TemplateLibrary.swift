@@ -38,7 +38,8 @@ nonisolated struct DocumentTemplate: Identifiable, Hashable, Sendable {
 
 nonisolated enum TemplateLibrary {
     #if os(macOS)
-    /// ~/Library/Application Support/Markdown Studio/Templates
+    /// Application Support/Markdown Studio/Templates, inside the app's sandbox
+    /// container (~/Library/Containers/nl.mennospijker.MarkdownStudio/Data/Library).
     static var userTemplatesFolder: URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Markdown Studio/Templates", isDirectory: true)

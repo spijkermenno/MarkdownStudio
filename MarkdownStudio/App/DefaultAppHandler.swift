@@ -29,9 +29,14 @@ enum DefaultAppHandler {
         return FileManager.default.displayName(atPath: url.path).replacingOccurrences(of: ".app", with: "")
     }
 
+    /// macOS may ask the user to confirm the change; declining is not an error.
     static func makeDefault() async throws {
         for type in markdownTypes {
-            try await NSWorkspace.shared.setDefaultApplication(at: Bundle.main.bundleURL, toOpen: type)
+            do {
+                try await NSWorkspace.shared.setDefaultApplication(at: Bundle.main.bundleURL, toOpen: type)
+            } catch let error as CocoaError where error.code == .userCancelled {
+                return
+            }
         }
     }
 }

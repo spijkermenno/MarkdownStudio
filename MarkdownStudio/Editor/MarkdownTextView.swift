@@ -227,6 +227,8 @@ final class MarkdownTextView: NSTextView {
         } else {
             png = data
         }
+        // The sandbox only grants the document itself; the image goes next to it.
+        guard FolderAccess.shared.requestAccess(to: documentURL.deletingLastPathComponent()) else { return }
         let folder = documentURL.deletingLastPathComponent().appendingPathComponent("assets", isDirectory: true)
         let formatter = DateFormatter()
         formatter.dateFormat = "yyyyMMdd-HHmmss"

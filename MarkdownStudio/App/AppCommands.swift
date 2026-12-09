@@ -23,6 +23,8 @@ struct AppCommands: Commands {
             TemplateMenu()
             Divider()
             FolderMenuItems()
+            Button("Allow Access to Document Folder…") { session?.allowFolderAccess() }
+                .disabled(session?.needsFolderAccess != true)
         }
         #endif
         CommandGroup(after: .importExport) {

@@ -41,6 +41,8 @@ final class Workspace {
     nonisolated private static let skippedFolders: Set<String> = ["node_modules", ".git", "build", "DerivedData", "Pods", ".build", "dist"]
 
     private init() {
+        // Resolves the saved folder bookmarks first, so the sandbox lets us read the folder.
+        _ = FolderAccess.shared
         if let path = UserDefaults.standard.string(forKey: Self.rootKey) {
             var isDirectory: ObjCBool = false
             if FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory), isDirectory.boolValue {
@@ -60,6 +62,7 @@ final class Workspace {
             searchQuery = ""
         }
         rootURL = url.standardizedFileURL
+        FolderAccess.shared.remember(url)
         UserDefaults.standard.set(url.path, forKey: Self.rootKey)
         watcher = FolderWatcher(url: url) { [weak self] in self?.scheduleReload() }
         reload()

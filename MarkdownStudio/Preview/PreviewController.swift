@@ -114,7 +114,8 @@ final class PreviewController: NSObject, WKScriptMessageHandler, WKNavigationDel
     }
 
     private func flush() async {
-        guard !isRendering else { return }
+        // While the page (re)loads, keep the text; pageDidLoad flushes it.
+        guard isReady, !isRendering else { return }
         isRendering = true
         while let markdown = pendingMarkdown {
             pendingMarkdown = nil
@@ -227,6 +228,12 @@ final class PreviewController: NSObject, WKScriptMessageHandler, WKNavigationDel
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         // Reload and re-render if the web content process crashes.
+        reload()
+    }
+
+    /// Loads the page again and re-renders the last document, so images that
+    /// failed to load before (for example without folder access) are fetched anew.
+    func reload() {
         isReady = false
         isRendering = false
         pendingMarkdown = pendingMarkdown ?? lastMarkdown

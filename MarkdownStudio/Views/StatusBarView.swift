@@ -45,6 +45,19 @@ struct StatusBarView: View {
             }
             .lineLimit(1)
             Spacer(minLength: 8)
+            #if os(macOS)
+            if session.needsFolderAccess {
+                Button {
+                    session.allowFolderAccess()
+                } label: {
+                    Label("Allow Folder Access", systemImage: "lock")
+                        .labelStyle(.titleAndIcon)
+                }
+                .buttonStyle(.plain)
+                .fixedSize()
+                .help("Let Markdown Studio read this document’s folder, so images and links next to it work")
+            }
+            #endif
             if checkDocument {
                 Button {
                     showProblems.toggle()
