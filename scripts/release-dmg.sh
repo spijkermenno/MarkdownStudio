@@ -89,7 +89,7 @@ step "Notarizing the DMG"
 xcrun notarytool submit "$DMG" "${NOTARY[@]}"
 xcrun stapler staple "$DMG"
 spctl --assess --type open --context context:primary-signature -v "$DMG" || true
-shasum -a 256 "$DMG" | tee "$DMG.sha256"
+(cd "$OUT" && shasum -a 256 "$(basename "$DMG")" | tee "$(basename "$DMG").sha256")
 
 if (( ! UPLOAD )); then
   step "Done (not uploaded): $DMG"
