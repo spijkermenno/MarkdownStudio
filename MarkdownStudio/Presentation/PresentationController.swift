@@ -120,16 +120,18 @@ final class PresentationController {
     // MARK: - Export
 
     /// Renders the slides offscreen and saves them as a 16:9 landscape PDF.
+    /// Returns whether the file was saved.
     static func exportPDF(markdown: String, title: String, documentURL: URL?, configuration: PreviewConfiguration,
-                          separator: SlideSeparator, window: NSWindow?) async {
+                          separator: SlideSeparator, window: NSWindow?) async -> Bool {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.pdf]
         panel.nameFieldStringValue = "\(title) Slides.pdf"
         if let directory = documentURL?.deletingLastPathComponent() { panel.directoryURL = directory }
         let response = window != nil ? await panel.beginSheetModal(for: window!) : panel.runModal()
-        guard response == .OK, let url = panel.url else { return }
+        guard response == .OK, let url = panel.url else { return false }
         await renderPDF(markdown: markdown, to: url, documentURL: documentURL, configuration: configuration,
                         separator: separator, hostWindow: window)
+        return FileManager.default.fileExists(atPath: url.path)
     }
 
     /// Also used by tests. Returns the number of slides.

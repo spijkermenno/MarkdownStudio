@@ -9,6 +9,8 @@ struct MarkdownStudioApp: App {
 
     init() {
         PlatformDefaults.register()
+        // Unit tests launch the app as their host; keep the App Store out of those.
+        if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil { ProStore.shared.start() }
     }
 
     #if os(macOS)

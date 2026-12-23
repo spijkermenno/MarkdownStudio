@@ -272,6 +272,8 @@ private struct LayoutStep: View {
 
 private struct ThemeStep: View {
     @AppStorage(SettingsKey.previewTheme) private var theme = PreviewTheme.github
+    private let store = ProStore.shared
+    @State private var isShowingPro = false
 
     var body: some View {
         VStack(spacing: 28) {
@@ -279,13 +281,16 @@ private struct ThemeStep: View {
                        subtitle: "How the rendered document looks in the preview and in exported HTML and PDF.")
             HStack(spacing: 14) {
                 ForEach(PreviewTheme.allCases) { option in
-                    ChoiceTile(title: option.title, description: option.sampleDescription,
-                               isSelected: theme == option, action: { theme = option }) {
+                    let isLocked = option.requiresPro && !store.isUnlocked
+                    ChoiceTile(title: isLocked ? "\(option.title) (Pro)" : option.title, description: option.sampleDescription,
+                               isSelected: (store.isUnlocked ? theme : .github) == option,
+                               action: { if isLocked { isShowingPro = true } else { theme = option } }) {
                         ThemeSample(theme: option)
                     }
                 }
             }
         }
+        .sheet(isPresented: $isShowingPro) { ProView(feature: .themes) }
     }
 }
 

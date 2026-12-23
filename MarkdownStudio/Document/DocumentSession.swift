@@ -17,6 +17,11 @@ final class DocumentSession {
     var syncScroll = true
     var distractionFree = false
     var isShowingGoToLine = false
+    /// The Pro feature the user asked for; shows the unlock screen.
+    var lockedFeature: ProFeature?
+    /// Goes up after each successful export, a good moment to ask for a rating.
+    private(set) var reviewMoments = 0
+    @ObservationIgnored private var afterUnlock: (() -> Void)?
     var toast: Toast?
     /// The pointer is over the toast; it stays until the pointer leaves.
     var isToastHovered = false
@@ -465,31 +470,64 @@ final class DocumentSession {
         }
     }
 
+    // MARK: - Pro
+
+    /// Runs the action when Pro is unlocked; otherwise shows the unlock screen
+    /// and runs it after a purchase.
+    func requirePro(_ feature: ProFeature, store: ProStore = .shared, _ action: @escaping () -> Void) {
+        if store.isUnlocked {
+            action()
+        } else {
+            afterUnlock = action
+            lockedFeature = feature
+        }
+    }
+
+    /// The unlock screen closed: carry on with what was asked for if Pro was bought.
+    func finishUnlock(store: ProStore = .shared) {
+        let action = afterUnlock
+        afterUnlock = nil
+        if store.isUnlocked { action?() }
+    }
+
+    func exportFinished() {
+        ReviewPrompt.recordExport()
+        reviewMoments += 1
+    }
+
     // MARK: - Presentation
 
     #if os(macOS)
     func startPresentation(separator: SlideSeparator) {
-        PresentationController.start(markdown: editor.text, documentURL: fileURL, configuration: previewConfiguration,
-                                     separator: separator, from: window)
+        requirePro(.slides) { [self] in
+            PresentationController.start(markdown: editor.text, documentURL: fileURL, configuration: previewConfiguration,
+                                         separator: separator, from: window)
+        }
     }
 
     func exportSlidesPDF(separator: SlideSeparator) {
-        Task {
-            await PresentationController.exportPDF(markdown: editor.text, title: title, documentURL: fileURL,
-                                                   configuration: previewConfiguration, separator: separator, window: window)
+        requirePro(.slides) { [self] in
+            Task {
+                let saved = await PresentationController.exportPDF(markdown: editor.text, title: title, documentURL: fileURL,
+                                                                   configuration: previewConfiguration, separator: separator,
+                                                                   window: window)
+                if saved { exportFinished() }
+            }
         }
     }
     #else
     func startPresentation(separator: SlideSeparator) {
         editor.textView.resignFirstResponder()
-        isPresentingSlides = true
+        requirePro(.slides) { [self] in isPresentingSlides = true }
     }
 
     func exportSlidesPDF(separator: SlideSeparator) {
-        let markdown = editor.text, title = title, url = fileURL, configuration = previewConfiguration
-        share {
-            try await SlideShowView.pdfFile(markdown: markdown, title: title, documentURL: url,
-                                            configuration: configuration, separator: separator)
+        requirePro(.slides) { [self] in
+            let markdown = editor.text, title = title, url = fileURL, configuration = previewConfiguration
+            share {
+                try await SlideShowView.pdfFile(markdown: markdown, title: title, documentURL: url,
+                                                configuration: configuration, separator: separator)
+            }
         }
     }
 
@@ -732,8 +770,18 @@ final class DocumentSession {
                              configuration: previewConfiguration, window: window)
     }
 
-    func exportHTML() { Task { await ExportService.exportHTML(exportSource) } }
-    func exportPDF() { Task { await ExportService.exportPDF(exportSource) } }
+    func exportHTML() {
+        requirePro(.export) { [self] in
+            Task { if await ExportService.exportHTML(exportSource) { exportFinished() } }
+        }
+    }
+
+    func exportPDF() {
+        requirePro(.export) { [self] in
+            Task { if await ExportService.exportPDF(exportSource) { exportFinished() } }
+        }
+    }
+
     func printDocument() { Task { await ExportService.print(exportSource) } }
     func copyHTML() { Task { await ExportService.copyHTML(exportSource) } }
     func copyRichText() { Task { await ExportService.copyRichText(exportSource) } }
@@ -745,13 +793,17 @@ final class DocumentSession {
     }
 
     func exportHTML() {
-        let source = exportSource
-        share { try await ExportService.htmlFile(source) }
+        requirePro(.export) { [self] in
+            let source = exportSource
+            share { try await ExportService.htmlFile(source) }
+        }
     }
 
     func exportPDF() {
-        let source = exportSource
-        share { try await ExportService.pdfFile(source) }
+        requirePro(.export) { [self] in
+            let source = exportSource
+            share { try await ExportService.pdfFile(source) }
+        }
     }
 
     func printDocument() { Task { await ExportService.print(exportSource) } }

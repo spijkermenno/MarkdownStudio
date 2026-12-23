@@ -234,6 +234,8 @@ private struct EditorSettings: View {
 }
 
 private struct PreviewSettings: View {
+    private let store = ProStore.shared
+    @State private var isShowingPro = false
     @AppStorage(SettingsKey.previewTheme) private var theme = PreviewTheme.github
     @AppStorage(SettingsKey.customCSS) private var customCSS = ""
     @AppStorage(SettingsKey.renderMath) private var renderMath = true
@@ -243,8 +245,15 @@ private struct PreviewSettings: View {
     var body: some View {
         Form {
             Section("Appearance") {
-                Picker("Theme", selection: $theme) {
-                    ForEach(PreviewTheme.allCases) { Text($0.title).tag($0) }
+                Picker("Theme", selection: Binding(
+                    get: { store.isUnlocked ? theme : .github },
+                    set: { choice in
+                        if choice.requiresPro && !store.isUnlocked { isShowingPro = true } else { theme = choice }
+                    }
+                )) {
+                    ForEach(PreviewTheme.allCases) { option in
+                        Text(option.requiresPro && !store.isUnlocked ? "\(option.title) (Pro)" : option.title).tag(option)
+                    }
                 }
                 Picker("YAML front matter", selection: $frontMatter) {
                     ForEach(FrontMatterStyle.allCases) { Text($0.title).tag($0) }
@@ -255,7 +264,11 @@ private struct PreviewSettings: View {
                 Toggle("Render ```mermaid diagrams", isOn: $renderMermaid)
             }
             Section {
+                if !store.isUnlocked {
+                    Button("Unlock Custom CSS…") { isShowingPro = true }
+                }
                 TextEditor(text: $customCSS)
+                    .disabled(!store.isUnlocked)
                     .font(.system(.body, design: .monospaced))
                     .frame(height: 120)
                     .scrollContentBackground(.hidden)
@@ -267,6 +280,7 @@ private struct PreviewSettings: View {
             }
         }
         .settingsForm()
+        .sheet(isPresented: $isShowingPro) { ProView(feature: .themes) }
     }
 }
 
@@ -299,6 +313,7 @@ private struct AboutSettings: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 6)
             }
+            ProSettingsSection()
             Section("Developers") {
                 LabeledContent("Menno Spijker", value: "Developer")
                 LabeledContent("Claude (Anthropic)", value: "AI pair programmer")

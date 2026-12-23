@@ -124,9 +124,15 @@ struct SplitPane<First: View, Second: View>: View {
 /// The system share sheet for an exported file: Save to Files, AirDrop, Mail, …
 struct ShareSheet: UIViewControllerRepresentable {
     let url: URL
+    /// Called when the file was actually shared or saved, not when the sheet is cancelled.
+    var onShared: () -> Void = {}
 
     func makeUIViewController(context: Context) -> UIActivityViewController {
-        UIActivityViewController(activityItems: [url], applicationActivities: nil)
+        let controller = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+        controller.completionWithItemsHandler = { _, completed, _, _ in
+            if completed { onShared() }
+        }
+        return controller
     }
 
     func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}

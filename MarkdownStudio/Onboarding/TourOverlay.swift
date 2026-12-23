@@ -41,7 +41,7 @@ struct TourStep {
                  message: "The status bar counts words and reading time. Click the word count to set a writing goal. The warning counter shows broken links and other problems the document check found.",
                  systemImage: "chart.bar", target: .statusBar),
         TourStep(title: "Share your work",
-                 message: "Present the document as slides, or export it as HTML or PDF. Copy as HTML and Copy as Rich Text are in the Edit menu.",
+                 message: "Copy the document as HTML or rich text from the Edit menu, or print it. With Pro you can also present it as slides and export it as HTML or PDF.",
                  systemImage: "square.and.arrow.up", target: .shareButtons),
         TourStep(title: "You're all set",
                  message: "That's the tour. You can change any setting in Settings (⌘,), and restart the onboarding and tour there under General at any time.",

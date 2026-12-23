@@ -1,0 +1,24 @@
+{
+  "identifier" : "7A1C0F3E",
+  "nonRenewingSubscriptions" : [],
+  "products" : [
+    {
+      "displayPrice" : "4.99",
+      "familyShareable" : false,
+      "internalID" : "6F2D91B4",
+      "localizations" : [
+        {
+          "description" : "Export, slides, themes and custom CSS",
+          "displayName" : "Markdown Studio Pro",
+          "locale" : "en_US"
+        }
+      ],
+      "productID" : "nl.mennospijker.MarkdownStudio.pro",
+      "referenceName" : "Pro unlock",
+      "type" : "NonConsumable"
+    }
+  ],
+  "settings" : {},
+  "subscriptionGroups" : [],
+  "version" : { "major" : 3, "minor" : 0 }
+}

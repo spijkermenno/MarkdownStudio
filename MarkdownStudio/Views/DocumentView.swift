@@ -1,3 +1,4 @@
+import StoreKit
 import SwiftUI
 
 struct DocumentView: View {
@@ -5,6 +6,8 @@ struct DocumentView: View {
     let fileURL: URL?
 
     @State private var session: DocumentSession
+    private let store = ProStore.shared
+    @Environment(\.requestReview) private var requestReview
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     #if os(macOS)
     @Environment(\.dismissWindow) private var dismissWindow
@@ -68,8 +71,8 @@ struct DocumentView: View {
     }
 
     private var previewConfiguration: PreviewConfiguration {
-        PreviewConfiguration(theme: previewTheme, customCSS: customCSS, math: renderMath,
-                             mermaid: renderMermaid, frontMatter: frontMatterStyle)
+        store.allowed(PreviewConfiguration(theme: previewTheme, customCSS: customCSS, math: renderMath,
+                                           mermaid: renderMermaid, frontMatter: frontMatterStyle))
     }
 
     var body: some View {
@@ -82,7 +85,9 @@ struct DocumentView: View {
                     .presentationDetents([.height(190)])
                     #endif
             }
+            .sheet(item: $session.lockedFeature, onDismiss: { session.finishUnlock() }) { ProView(feature: $0) }
             .onAppear(perform: setUp)
+            .onChange(of: session.reviewMoments) { _, _ in askForReview() }
             // A revert hands us a freshly read document object.
             .onChange(of: ObjectIdentifier(document)) { _, _ in
                 session.onTextChange = { [document] in document.text = $0 }
@@ -93,7 +98,11 @@ struct DocumentView: View {
             .onChange(of: previewConfiguration) { _, configuration in session.applyPreviewConfiguration(configuration) }
             .onChange(of: syncScroll) { _, value in session.syncScroll = value }
             .onChange(of: checkDocument) { _, value in session.checkDocument = value }
-            .onChange(of: session.viewMode) { _, mode in storedViewMode = mode.rawValue }
+            .onChange(of: session.viewMode) { _, mode in
+                storedViewMode = mode.rawValue
+                // Reading back what you wrote is a natural pause.
+                if mode == .preview && session.tourStep == nil { askForReview() }
+            }
             .onChange(of: session.splitOrientation) { _, orientation in storedOrientation = orientation.rawValue }
     }
 
@@ -171,7 +180,7 @@ struct DocumentView: View {
                 }
             }
             .sheet(item: $session.sharedFile) { file in
-                ShareSheet(url: file.url)
+                ShareSheet(url: file.url) { session.exportFinished() }
                     .presentationDetents([.medium, .large])
             }
             .fullScreenCover(isPresented: $session.isPresentingSlides) {
@@ -443,7 +452,17 @@ struct DocumentView: View {
 
     #endif
 
+    /// Asks for a rating when it's time, a moment after the thing that prompted it.
+    private func askForReview() {
+        guard ReviewPrompt.shouldAsk() else { return }
+        Task {
+            try? await Task.sleep(for: .seconds(1.5))
+            requestReview()
+        }
+    }
+
     private func setUp() {
+        ReviewPrompt.recordActiveDay()
         #if os(macOS)
         // A document is open, so the Welcome window has done its job.
         WelcomeWindow.openWindow = openWindow

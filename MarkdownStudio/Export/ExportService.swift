@@ -21,24 +21,29 @@ enum ExportService {
     #if os(macOS)
     // MARK: - Actions
 
-    static func exportHTML(_ source: Source) async {
-        guard let url = await savePanel(for: source, type: .html, extension: "html") else { return }
+    /// Returns whether the file was saved.
+    static func exportHTML(_ source: Source) async -> Bool {
+        guard let url = await savePanel(for: source, type: .html, extension: "html") else { return false }
         let html = await standaloneHTML(source)
         do {
             try Data(html.utf8).write(to: url)
+            return true
         } catch {
             present(error, in: source.window)
+            return false
         }
     }
 
-    static func exportPDF(_ source: Source) async {
-        guard let url = await savePanel(for: source, type: .pdf, extension: "pdf") else { return }
+    /// Returns whether the file was saved.
+    static func exportPDF(_ source: Source) async -> Bool {
+        guard let url = await savePanel(for: source, type: .pdf, extension: "pdf") else { return false }
         let renderer = await OffscreenRenderer.render(source)
         let info = printInfo()
         info.jobDisposition = .save
         info.dictionary()[NSPrintInfo.AttributeKey.jobSavingURL] = url
         await renderer.print(info: info, showPanels: false, title: source.title, hostWindow: source.window)
         renderer.close()
+        return FileManager.default.fileExists(atPath: url.path)
     }
 
     static func print(_ source: Source) async {
