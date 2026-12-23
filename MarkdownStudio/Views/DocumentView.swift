@@ -18,6 +18,8 @@ struct DocumentView: View {
     @Environment(\.undoManager) private var undoManager
     @Environment(\.scenePhase) private var scenePhase
     @State private var isShowingOutline = false
+    /// iPhone: the width the toolbar has for the title and the buttons.
+    @State private var toolbarWidth: CGFloat = 375
     @State private var isShowingSettings = false
     @State private var isShowingCheatSheet = false
     @AppStorage(SettingsKey.appearance) private var appearance = AppearanceMode.system
@@ -152,12 +154,21 @@ struct DocumentView: View {
         isCompact && session.viewMode == .split ? .editor : session.viewMode
     }
 
+    #if os(iOS)
+    /// What's left of the toolbar beside the back button, the view mode picker and
+    /// the More menu. Larger iPhones have wider margins around those.
+    private var titleLimit: CGFloat {
+        max(50, min(100, toolbarWidth - 290), toolbarWidth - 310)
+    }
+    #endif
+
     /// The bars under the document give way to the keyboard on small screens.
     private var showsBottomBars: Bool { !(isCompact && session.isEditing) }
 
     private var layout: some View {
         detail
             .toolbarRole(.editor)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { toolbarWidth = $0 }
             .inspector(isPresented: $isShowingOutline) {
                 OutlineView(session: session, onJump: {
                     // On iPhone the outline covers the document, so get out of the way.
@@ -361,6 +372,16 @@ struct DocumentView: View {
     #else
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
+        // The system title never gets shorter: on a small iPhone a long name (the
+        // timestamp of a new document) pushed the picker off the toolbar. Taps on
+        // this one still open the Rename/Move menu.
+        if isCompact, let name = fileURL?.deletingPathExtension().lastPathComponent {
+            ToolbarItem(placement: .principal) {
+                CappedWidth(limit: titleLimit) {
+                    Text(name).font(.headline).lineLimit(1).truncationMode(.middle)
+                }
+            }
+        }
         // Not .principal: in a document window that's the title, and taps there
         // open the system's Rename/Move menu instead of reaching the picker.
         ToolbarItem(placement: .primaryAction) {
@@ -399,14 +420,17 @@ struct DocumentView: View {
                 } label: {
                     Label("Export", systemImage: "square.and.arrow.up")
                 }
+                Button {
+                    isShowingOutline.toggle()
+                } label: {
+                    Label("Outline", systemImage: "list.bullet.indent")
+                }
             }
-            Button {
-                isShowingOutline.toggle()
-            } label: {
-                Label("Outline", systemImage: "list.bullet.indent")
-            }
+            // The only button beside the picker on iPhone: with a second one the
+            // system folds both into its own "•••", and this becomes a menu in a menu.
             Menu {
                 if isCompact {
+                    Button("Outline", systemImage: "list.bullet.indent") { isShowingOutline.toggle() }
                     Button("Present", systemImage: "play.rectangle") { session.startPresentation(separator: slideSeparator) }
                     Menu("Export", systemImage: "square.and.arrow.up") { exportItems }
                     Divider()
@@ -614,6 +638,21 @@ struct WindowAccessor: NSViewRepresentable {
 
     func updateNSView(_ view: NSView, context: Context) {
         if let window = view.window { onWindow(window) }
+    }
+}
+#endif
+
+#if os(iOS)
+/// Its content at its own width, up to a limit.
+private struct CappedWidth: Layout {
+    let limit: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        subviews.first?.sizeThatFits(.init(width: limit, height: nil)) ?? .zero
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: .init(bounds.size))
     }
 }
 #endif
